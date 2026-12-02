@@ -617,7 +617,7 @@ html[data-theme="light"] .footnote-backref { color: #1d4ed8; }
   }
 }
 
-/* ── Talks Card Grid ───────────────────────────── */
+/* ── Talks Card Grid (DORMANT: used only by disabled content/talks.md) ── */
 
 .talks-grid {
   display: grid;

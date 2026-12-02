@@ -2,6 +2,15 @@
 title: "Talks"
 url: "/talks/"
 summary: "Conference talks and presentations"
+# Temporarily disabled while preserving source for future re-enablement.
+# Both `draft: true` (fallback for Hugo <0.123) and `build: never` (blocks `make preview` / `-D`) are set.
+# To re-enable: remove `draft` + `build`, restore `talks` menu item (weight: 30) in hugo.yaml,
+# restore `/talks/` in static/llms.txt, keep `.talks-grid` styles in static/css/custom.css,
+# and update `test_talks_page_is_disabled_and_unlisted` in tests/test_site_remediation.py.
+draft: true
+build:
+  render: never
+  list: never
 showToc: false
 comments: false
 hideMeta: true
