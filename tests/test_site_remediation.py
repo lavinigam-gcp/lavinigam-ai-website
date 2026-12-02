@@ -4,7 +4,7 @@
 Covers all 8 functional & security acceptance criteria:
   1. Firebase Hosting CSP & security headers (`firebase.json`)
   2. GEO AI crawler `robots.txt` consolidation & `static/robots.txt` removal
-  3. `/talks/` dead YouTube card removal & healthy card preservation
+  3. `/talks/` disabled (unrendered, unlisted from nav, sitemap, search, and llms.txt)
   4. Fragment-safe, host-validated UTM link tagging across Markdown & shortcodes
   5. Single-encoded social share links in `comments.html`
   6. Valid, single-encoded `TechArticle`/`Article`, `BreadcrumbList`, & `FAQPage` JSON-LD
@@ -232,21 +232,84 @@ class SiteRemediationTest(unittest.TestCase):
         self.assertIn("Sitemap: https://lavinigam.com/sitemap.xml", robots)
 
     # ------------------------------------------------------------------
-    # 3. `/talks/` dead YouTube removal & healthy card preservation
+    # 3. `/talks/` disabled (unrendered & unlisted) + archived source
     # ------------------------------------------------------------------
-    def test_talks_page_removes_dead_videos_and_keeps_healthy_cards(self) -> None:
-        talks_src = (REPO_ROOT / "content" / "talks.md").read_text(encoding="utf-8")
-        expected_cards = len(re.findall(r'class=["\']talk-card["\']', talks_src))
-        self.assertGreaterEqual(expected_cards, 9)
-
-        talks_html = (self.public_dir / "talks" / "index.html").read_text(encoding="utf-8")
-        for dead_id in ("8CWXUVjN8hc", "2EvAZB7EpII"):
-            self.assertNotIn(dead_id, talks_html, f"Dead YouTube ID {dead_id} still on /talks/")
-
-        cards = re.findall(
-            r'<a[^>]*class=["\']?talk-card["\']?[^>]*>', talks_html
+    def _assert_talks_absent_from_build(self, build_dir: Path, label: str) -> None:
+        self.assertFalse(
+            (build_dir / "talks").exists(),
+            f"/talks/ must not be rendered in {label} output while disabled",
         )
-        self.assertEqual(len(cards), expected_cards)
+        site_talks_re = re.compile(
+            r'(?:href=["\']?|https://lavinigam\.com)/talks(?:/|["\'\s>#?<])'
+        )
+        markup_files = [
+            *sorted(build_dir.rglob("*.html")),
+            build_dir / "sitemap.xml",
+            build_dir / "index.xml",
+        ]
+        for path in markup_files:
+            rel = str(path.relative_to(build_dir))
+            with self.subTest(build=label, path=rel):
+                content = html.unescape(path.read_text(encoding="utf-8"))
+                self.assertNotRegex(
+                    content,
+                    site_talks_re,
+                    f"Disabled route /talks/ linked in {label}:{rel}",
+                )
+        with self.subTest(build=label, path="index.json"):
+            entries = json.loads((build_dir / "index.json").read_text(encoding="utf-8"))
+            for entry in entries:
+                for key in ("permalink", "url"):
+                    self.assertNotRegex(
+                        str(entry.get(key, "")),
+                        r"(?:^|https://lavinigam\.com)/talks(?:/|$)",
+                    )
+        with self.subTest(build=label, path="llms.txt"):
+            llms = (build_dir / "llms.txt").read_text(encoding="utf-8")
+            self.assertNotRegex(
+                llms, r"(?m)(?:^-\s+|https://lavinigam\.com)/talks(?:/|\s|$)"
+            )
+
+    def test_talks_page_is_disabled_and_unlisted(self) -> None:
+        self._assert_talks_absent_from_build(self.public_dir, "production")
+
+        # Verify `build: {render: never, list: never}` suppresses /talks/ even under `hugo -D`
+        with tempfile.TemporaryDirectory(prefix="hugo_draft_talks_") as tmp:
+            tmp_root = Path(tmp)
+            draft_out = tmp_root / "public"
+            env = {
+                **os.environ,
+                "HUGO_CACHEDIR": str(tmp_root / "cache"),
+                "HUGO_RESOURCEDIR": str(tmp_root / "resources"),
+                "HUGO_ENVIRONMENT": "production",
+            }
+            proc = subprocess.run(
+                [
+                    self.hugo_bin,
+                    "-D",
+                    "--noBuildLock",
+                    "--baseURL",
+                    "https://lavinigam.com",
+                    "--destination",
+                    str(draft_out),
+                ],
+                cwd=REPO_ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"{proc.stdout}\n{proc.stderr}")
+            self._assert_talks_absent_from_build(draft_out, "draft(-D)")
+
+    def test_archived_talks_source_stays_clean(self) -> None:
+        talks_src = (REPO_ROOT / "content" / "talks.md").read_text(encoding="utf-8")
+        for dead_id in ("8CWXUVjN8hc", "2EvAZB7EpII"):
+            self.assertNotIn(
+                dead_id, talks_src, f"Dead YouTube ID {dead_id} in archived talks.md"
+            )
+        cards = re.findall(r'<a[^>]*class=["\']?talk-card["\']?[^>]*>', talks_src)
+        self.assertGreaterEqual(len(cards), 9)
         for card_tag in cards:
             self.assertIn("noopener", card_tag)
             self.assertIn("noreferrer", card_tag)
